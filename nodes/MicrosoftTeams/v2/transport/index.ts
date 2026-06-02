@@ -54,12 +54,13 @@ export async function microsoftApiRequestAllItems(
 	endpoint: string,
 	body: IDataObject = {},
 	query: IDataObject = {},
+	supportsTop = true,
 ): Promise<any> {
 	const returnData: IDataObject[] = [];
 
 	let responseData;
 	let uri: string | undefined;
-	query['$top'] = 100;
+	if (supportsTop) query['$top'] = 100;
 
 	do {
 		responseData = await microsoftApiRequest.call(this, method, endpoint, body, query, uri);

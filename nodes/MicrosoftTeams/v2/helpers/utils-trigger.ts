@@ -74,6 +74,9 @@ export async function ensureSubscriptions(
 		'value',
 		'GET',
 		'/subscriptions',
+		undefined,
+		{},
+		false,
 	)) as SubscriptionResponse[];
 
 	const now = Date.now();
@@ -191,7 +194,9 @@ export async function renewSubscription(
 		body,
 	);
 
-	console.log(`Successfully renewed subscription ${subscriptionId} until ${body.expirationDateTime}`);
+	console.log(
+		`Successfully renewed subscription ${subscriptionId} until ${body.expirationDateTime}`,
+	);
 
 	return subscription as SubscriptionResponse;
 }
@@ -204,11 +209,7 @@ export async function reauthorizeSubscription(
 	this: IWebhookFunctions,
 	subscriptionId: string,
 ): Promise<void> {
-	await microsoftApiRequest.call(
-		this,
-		'POST',
-		`/subscriptions/${subscriptionId}/reauthorize`,
-	);
+	await microsoftApiRequest.call(this, 'POST', `/subscriptions/${subscriptionId}/reauthorize`);
 
 	console.log(`Successfully reauthorized subscription ${subscriptionId}`);
 }
