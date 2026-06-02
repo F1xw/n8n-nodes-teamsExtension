@@ -14,10 +14,10 @@ import { NodeApiError, NodeConnectionTypes } from 'n8n-workflow';
 
 import type { WebhookNotification, SubscriptionResponse } from './v2/helpers/types';
 import {
-	createSubscription,
+	ensureSubscriptions,
 	getResourcePath,
+	handleLifecycleNotification,
 	isLifecycleNotification,
-	renewSubscription,
 } from './v2/helpers/utils-trigger';
 import { listSearch } from './v2/methods';
 import { microsoftApiRequest, microsoftApiRequestAllItems } from './v2/transport';
@@ -227,30 +227,12 @@ export class MicrosoftTeamsExtensionTrigger implements INodeType {
 				}
 
 				const resourcePaths = await getResourcePath.call(this, event);
-				const subscriptionIds: string[] = [];
+				const paths = Array.isArray(resourcePaths) ? resourcePaths : [resourcePaths];
 
-				if (Array.isArray(resourcePaths)) {
-					await Promise.all(
-						resourcePaths.map(async (resource) => {
-							const subscription = await createSubscription.call(
-								this,
-								webhookUrl,
-								resource,
-							);
-							subscriptionIds.push(subscription.id);
-							return subscription;
-						}),
-					);
-
-					webhookData.subscriptionIds = subscriptionIds;
-				} else {
-					const subscription = await createSubscription.call(
-						this,
-						webhookUrl,
-						resourcePaths,
-					);
-					webhookData.subscriptionIds = [subscription.id];
-				}
+				// Idempotent: reuses any still-valid subscription for this URL and only
+				// creates the ones that are missing, so re-running create() (e.g. when
+				// checkExists found a partial set) doesn't produce duplicates.
+				webhookData.subscriptionIds = await ensureSubscriptions.call(this, webhookUrl, paths);
 
 				return true;
 			},
@@ -315,15 +297,24 @@ export class MicrosoftTeamsExtensionTrigger implements INodeType {
 			}
 		}
 
-		// Handle lifecycle notifications (subscription expiration warnings)
+		// Handle lifecycle notifications (reauthorize / removed / missed). Each is handled in
+		// isolation so one failure can't prevent the others — and the handler recovers by
+		// recreating the subscription rather than letting it silently expire.
+		const webhookUrl = this.getNodeWebhookUrl('default') as string;
 		for (const lifecycleNotification of lifecycleNotifications) {
 			console.log(
 				`Received lifecycle notification for subscription ${lifecycleNotification.subscriptionId}`,
-				lifecycleNotification.lifecycleEvent || 'expiration warning',
+				lifecycleNotification.lifecycleEvent || 'unknown',
 			);
 
-			// Renew the subscription
-			await renewSubscription.call(this, lifecycleNotification.subscriptionId);
+			try {
+				await handleLifecycleNotification.call(this, lifecycleNotification, webhookUrl);
+			} catch (error) {
+				console.error(
+					`Failed to handle lifecycle notification for subscription ${lifecycleNotification.subscriptionId}:`,
+					(error as Error).message,
+				);
+			}
 		}
 
 		// If there are no change notifications, just acknowledge receipt
